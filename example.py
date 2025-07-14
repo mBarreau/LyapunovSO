@@ -6,11 +6,17 @@ import matplotlib.pyplot as plt
 
 plt.rcParams["text.usetex"] = True
 import tensorflow as tf
+import tensorflow_probability as tfp
 
 
 # %% System
-def hat(a):
-    return tf.constant([[0, -a], [a, 0]], dtype=tf.float32)
+def hat(alpha):
+    zeros = np.zeros((alpha.shape[0], 1))
+    alpha_ex = np.concatenate([zeros, alpha, zeros], axis=1)
+    L = tfp.math.fill_triangular(alpha_ex, upper=True)
+    LT = tf.transpose(L, perm=(0, 2, 1))
+    R = tf.linalg.expm(L - LT)
+    return R
 
 
 def inverse_hat(R):
@@ -25,15 +31,13 @@ def R(alpha):
 
 
 # %% PINN Optimizer
-pinn = LyapNN([20, 20, 20], hat, inverse_hat, N_phys=100, T=np.pi, seed=1234)
+T = np.pi  # Sampling space [-T, T]
+V = LyapNN([20, 20, 20], hat, inverse_hat, N_phys=1000, T=T, N_s=10, seed=1234)
 
 losses = []
-weights = []
 
 # %% Train
-loss, weight = pinn.train(200)
-losses += loss
-weights += weight
+losses += V.train(1000)
 
 # %% Plot after training
 plt.figure()
@@ -44,19 +48,25 @@ plt.ylabel("Loss value")
 plt.grid()
 
 plt.figure()
-plt.plot(weights)
-plt.xlabel("Epoch")
-plt.ylabel("Weight value")
-plt.grid()
-
-plt.figure()
-alphas = np.linspace(-np.pi, np.pi, 1000)
+alphas = np.linspace(-T, T, 1000)
 Rs = tf.concat([[R(a)] for a in alphas], axis=0)
-V = pinn(Rs)
-plt.plot(alphas, V)
+plt.plot(alphas, V(Rs))
+plt.ylabel(r"$V$")
+plt.xlabel(r"$\alpha$")
 plt.grid()
 
 plt.figure()
-plt.plot(alphas, pinn.get_residual(Rs))
+plt.plot(alphas, V.dt(Rs))
+plt.ylabel(r"$\frac{dV}{dt}$")
+plt.xlabel(r"$\alpha$")
 plt.grid()
+
+plt.figure()
+plt.plot(alphas, V.dt(Rs))
+plt.yscale("log")
+plt.ylabel(r"$\frac{dV}{dt}$")
+plt.xlabel(r"$\alpha$")
+plt.grid()
+
+plt.show()
 # %%
