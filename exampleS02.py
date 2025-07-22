@@ -15,8 +15,7 @@ def hat(alpha):
     alpha_ex = np.concatenate([zeros, alpha, zeros], axis=1)
     L = tfp.math.fill_triangular(alpha_ex, upper=True)
     LT = tf.transpose(L, perm=(0, 2, 1))
-    R = tf.linalg.expm(L - LT)
-    return R
+    return L - LT
 
 
 def inverse_hat(R):
@@ -32,9 +31,16 @@ def R(alpha):
 
 # %% PINN Optimizer
 T = np.pi  # Sampling space [-T, T]
-V = LyapNN([20, 20, 20], hat, inverse_hat, N_phys=1000, T=T, N_s=10, seed=1234)
+V = LyapNN(2, [10, 10], hat, inverse_hat, N_phys=1000, T=T, N_s=100, seed=1234)
 
 losses = []
+
+# %%
+alpha = np.array([[0.4], [0]])
+Rs = tf.cast(tf.linalg.expm(hat(alpha)), dtype=tf.float32)
+V(Rs)
+V.dt(Rs)
+V.get_residual()
 
 # %% Train
 losses += V.train(1000)
@@ -64,7 +70,7 @@ plt.grid()
 plt.figure()
 plt.plot(alphas, V.dt(Rs))
 plt.yscale("log")
-plt.ylabel(r"$\frac{dV}{dt}$")
+plt.ylabel(r"$\frac{dV}{dt}$ (log scale)")
 plt.xlabel(r"$\alpha$")
 plt.grid()
 
