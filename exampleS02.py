@@ -1,8 +1,11 @@
 # %%
+from matplotlib.colors import LinearSegmentedColormap
 from pinn import LyapNN
 
 import numpy as np
 import matplotlib.pyplot as plt
+
+from utils import circle_plot, linspace_SO
 
 plt.rcParams["text.usetex"] = True
 import tensorflow as tf
@@ -23,27 +26,34 @@ def inverse_hat(R):
 
 
 def R(alpha):
-    return np.array(
-        [[np.cos(alpha), np.sin(alpha)], [-np.sin(alpha), np.cos(alpha)]],
-        dtype=np.float32,
+    """
+    Compute a batch of 2D rotation matrices for a batch of angles.
+
+    Parameters:
+        alpha: (N, 1) ndarray of angles in radians
+
+    Returns:
+        (N, 2, 2) ndarray of 2D rotation matrices
+    """
+    alpha = alpha.reshape(-1)  # Ensure shape is (N,)
+    cos_a = np.cos(alpha)
+    sin_a = np.sin(alpha)
+
+    # Create batch of rotation matrices
+    R_batch = np.stack(
+        [np.stack([cos_a, sin_a], axis=-1), np.stack([-sin_a, cos_a], axis=-1)], axis=-2
     )
+
+    return R_batch.astype(np.float32)
 
 
 # %% PINN Optimizer
-T = np.pi  # Sampling space [-T, T]
+T = [(-np.pi, np.pi)]  # Sampling space [-T, T]
 V = LyapNN(2, [10, 10], hat, inverse_hat, N_phys=1000, T=T, N_s=100, seed=1234)
-
 losses = []
 
-# %%
-alpha = np.array([[0.4], [0]])
-Rs = tf.cast(tf.linalg.expm(hat(alpha)), dtype=tf.float32)
-V(Rs)
-V.dt(Rs)
-V.get_residual()
-
 # %% Train
-losses += V.train(1000)
+losses += V.train(200)
 
 # %% Plot after training
 plt.figure()
@@ -54,18 +64,19 @@ plt.ylabel("Loss value")
 plt.grid()
 
 plt.figure()
-alphas = np.linspace(-T, T, 1000)
-Rs = tf.concat([[R(a)] for a in alphas], axis=0)
-plt.plot(alphas, V(Rs))
-plt.ylabel(r"$V$")
-plt.xlabel(r"$\alpha$")
-plt.grid()
+alphas = linspace_SO(T, 1000)
+Rs = R(alphas)
+circle_plot(alphas, V(Rs).numpy())
+plt.title("Lyapunov function")
+plt.show()
 
-plt.figure()
-plt.plot(alphas, V.dt(Rs))
-plt.ylabel(r"$\frac{dV}{dt}$")
-plt.xlabel(r"$\alpha$")
-plt.grid()
+colors = np.vstack(
+    (plt.cm.winter(np.linspace(0, 1, 128)), plt.cm.autumn(np.linspace(0.0, 1, 128)))
+)
+mymap = LinearSegmentedColormap.from_list("residual_cmap", colors)
+circle_plot(alphas, V.dt(Rs).numpy(), cmap=mymap, normalize=False)
+plt.title("Lyapunov residual")
+plt.show()
 
 plt.figure()
 plt.plot(alphas, V.dt(Rs))

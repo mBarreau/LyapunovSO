@@ -2,12 +2,12 @@ import tensorflow as tf
 import numpy as np
 from tqdm import tqdm
 
-from utils import NeuralNetwork
+from utils import NeuralNetwork, sample_SO
 
 
 class LyapNN:
     def __init__(
-        self, n, layers, hat, inverse_hat, N_phys=50, T=1.0, N_s=10, seed=1234
+        self, n, layers, hat, inverse_hat, N_phys=50, T=[()], N_s=10, seed=1234
     ):
         self.N = NeuralNetwork([n**2] + layers, seed=seed)  # 4 is the input dimension
         self.hat = hat
@@ -24,9 +24,7 @@ class LyapNN:
         self.resample()
 
     def resample(self):
-        alpha = (
-            (np.random.rand(int(2 * self.N_phys * self.T), self.p) - 0.5) * 2 * self.T
-        )  # We sample angles uniformly in [-T, T]
+        alpha = sample_SO(self.T, self.N_phys)
         self.x_tf = tf.cast(tf.linalg.expm(self.hat(alpha)), self.N.dtype)
 
     def __call__(self, x):

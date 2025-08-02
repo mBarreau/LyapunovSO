@@ -1,9 +1,12 @@
 import matplotlib.pyplot as plt
-from matplotlib.pyplot import cm
+from matplotlib.collections import LineCollection
+from matplotlib.colors import TwoSlopeNorm
 import numpy as np
+from scipy.interpolate import griddata
 
 import tensorflow as tf
 import numpy as np
+import math
 
 ## Neural Network utilities
 
@@ -69,31 +72,116 @@ class NeuralNetwork(tf.Module):
         )
 
 
+## Sampling
+
+
+def sample_SO(T, density):
+    alphas = []
+    length = [t1 - t0 for t0, t1 in T]
+    area = math.prod(length)
+    N = int(area * density)
+    for t0, t1 in T:
+        length = t1 - t0
+        angle = t0 + np.random.rand(N, 1) * length
+        alphas.append(angle)
+    return np.concat(alphas, axis=1)
+
+
+def linspace_SO(T, N):
+    alphas = []
+    for t0, t1 in T:
+        angle = np.linspace(t0, t1, N).reshape((-1, 1))
+        alphas.append(angle)
+    return np.concat(alphas, axis=1)
+
+
 ## Plotting function
 
 
-def plot(t, x, x_hat, T=None, subsampling=10, name="x"):
-    colors = cm.rainbow(np.linspace(0, 1, x.shape[0]))
-    fig, ax = plt.subplots()
-    x_hat_values = x_hat(t).numpy()
-    for i, c in enumerate(colors):
-        plt.plot(t[0, :], x[i, :], color=c, label=rf"${name}_{i+1}$", alpha=0.3)
-        plt.scatter(
-            t[0, 0::subsampling],
-            x_hat_values[i, 0::subsampling],
-            s=5,
-            color=c,
-            label=rf"$\hat {name}_{i+1}$",
-        )
+def circle_plot(alphas, values, cmap="rainbow", normalize=True):
+    values = values.reshape((-1,))
+    x = np.cos(alphas).reshape((-1,))
+    y = np.sin(alphas).reshape((-1,))
+    points = np.stack([x, y], axis=1)
+
+    # Create segments
+    segments = np.stack([points, np.roll(points, -1, axis=0)], axis=1)
+    norm = (
+        plt.Normalize(values.min(), values.max()) if normalize else TwoSlopeNorm(1e-7)
+    )
+
+    # Create colored line segments on circle
+    lc = LineCollection(segments, cmap=cmap, norm=norm)
+    lc.set_array(values)
+    lc.set_linewidth(2)
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(8, 7))
+    ax.add_collection(lc)
+    ax.set_xlim(-1.1, 1.1)
+    ax.set_ylim(-1.1, 1.1)
+    ax.set_aspect("equal")
+    fig.colorbar(lc, ax=ax)
     plt.grid()
-    plt.xlabel("Time [s]")
-    plt.ylabel(f"${name}$")
-    plt.legend()
+    # ax.set_title("Scalar function on SO(2) visualized on the unit circle")
 
-    xlim, ylim = ax.get_xlim(), ax.get_ylim()
-    if T is not None:
-        ax.fill_betweenx(ylim, 0, T, alpha=0.1, color="gray")
-        ax.set_ylim(ylim)
-    ax.set_xlim([0, xlim[1]])
 
-    plt.show(block=False)
+def disk_plot(
+    alpha_gamma, values, resolution=300, method="linear", cmap="rainbow", normalize=True
+):
+    alpha = alpha_gamma[:, 0]
+    gamma = alpha_gamma[:, 2]
+    values = values.flatten()
+
+    # Duplicate data to enforce periodicity on alpha
+    points = np.column_stack((alpha, gamma))
+    points_plus = np.column_stack((alpha + 2 * np.pi, gamma))
+    points_minus = np.column_stack((alpha - 2 * np.pi, gamma))
+
+    points_ext = np.vstack((points_minus, points, points_plus))
+    values_ext = np.concatenate((values, values, values))
+
+    # Grid for interpolation
+    alpha_lin = np.linspace(0, 2 * np.pi, resolution)
+    gamma_lin = np.linspace(0, 2 * np.pi, resolution)
+    A_grid, G_grid = np.meshgrid(alpha_lin, gamma_lin)
+
+    # Interpolate with extended points
+    Z_grid = griddata(points_ext, values_ext, (A_grid, G_grid), method=method)
+
+    # Convert polar to Cartesian
+    X = G_grid * np.cos(A_grid)
+    Y = G_grid * np.sin(A_grid)
+
+    norm = (
+        plt.Normalize(values.min(), values.max()) if normalize else TwoSlopeNorm(1e-7)
+    )
+
+    # Plot contourf
+    fig, ax = plt.subplots(figsize=(7, 7))
+    contourf = ax.contourf(X, Y, Z_grid, levels=100, cmap=cmap, norm=norm)
+    cbar = plt.colorbar(contourf, ax=ax, label="Value")
+    # ax.set_title("Scalar Field in Polar Coordinates with Periodic alpha")
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+    # Polar grid
+    gamma_ticks = np.linspace(0, 2 * np.pi, 5)[1:]
+    for g in gamma_ticks:
+        ax.add_patch(
+            plt.Circle(
+                (0, 0), g, color="white", fill=False, linestyle="--", linewidth=0.5
+            )
+        )
+
+    alpha_ticks = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    for a in alpha_ticks:
+        ax.plot(
+            [0, 2 * np.pi * np.cos(a)],
+            [0, 2 * np.pi * np.sin(a)],
+            color="white",
+            linestyle="--",
+            linewidth=0.5,
+        )
+
+    # plt.show()

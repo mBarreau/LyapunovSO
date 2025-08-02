@@ -2,8 +2,11 @@
 from pinn import LyapNN
 
 import numpy as np
-from scipy.linalg import expm
 import matplotlib.pyplot as plt
+from scipy.spatial.transform import Rotation
+from utils import disk_plot, linspace_SO
+from matplotlib.colors import LinearSegmentedColormap
+
 
 plt.rcParams["text.usetex"] = True
 import tensorflow as tf
@@ -29,25 +32,20 @@ def inverse_hat(R):
     return tf.concat((w1, w2, w3), axis=1)
 
 
-def R(alpha):  # TODO
-    return np.array(
-        [[np.cos(alpha), np.sin(alpha)], [-np.sin(alpha), np.cos(alpha)]],
-        dtype=np.float32,
-    )
+def R(alpha):  # (phi, theta, psi)
+    rot = Rotation.from_euler("zyx", alpha)  # expects shape (N, 3)
+    return rot.as_matrix().astype(np.float32)
 
 
 # %% PINN Optimizer
-T = np.pi / 2 - 0.1  # Sampling space [-T, T]
-V = LyapNN(3, [10, 10], hat, inverse_hat, N_phys=1000, T=T, N_s=100, seed=1234)
+T = [
+    (0, 2 * np.pi),
+    (-np.pi / 2, np.pi / 2),
+    (0, 2 * np.pi),
+]
+V = LyapNN(3, [10, 10], hat, inverse_hat, N_phys=100, T=T, N_s=100, seed=1234)
 
 losses = []
-
-# %%
-alpha = np.array([[0.4, 0.2, 0.3], [0, 0, 0]])
-R = tf.cast(tf.linalg.expm(hat(alpha)), dtype=tf.float32)
-V(R)
-V.dt(R)
-V.get_residual()
 
 # %% Train
 losses += V.train(1000)
@@ -60,27 +58,27 @@ plt.xlabel("Epoch")
 plt.ylabel("Loss value")
 plt.grid()
 
-# ALL TODO FROM THERE
-plt.figure()
-alphas = np.linspace(-T, T, 1000)
-Rs = tf.concat([[R(a)] for a in alphas], axis=0)
-plt.plot(alphas, V(Rs))
-plt.ylabel(r"$V$")
-plt.xlabel(r"$\alpha$")
-plt.grid()
+# %%
+betas = [-np.pi / 2, 0, np.pi / 2]
+for beta in betas:
+    plt.figure()
+    alphas = linspace_SO(T, 1000)
+    alphas[:, 1] = beta
+    Rs = R(alphas)
+    disk_plot(alphas, V(Rs).numpy())
+    plt.title(rf"Lyapunov function at $\beta = {beta}$")
+    plt.show()
 
-plt.figure()
-plt.plot(alphas, V.dt(Rs))
-plt.ylabel(r"$\frac{dV}{dt}$")
-plt.xlabel(r"$\alpha$")
-plt.grid()
+    plt.figure()
+    alphas = linspace_SO(T, 1000)
+    alphas[:, 1] = beta
+    Rs = R(alphas)
+    colors = np.vstack(
+        (plt.cm.winter(np.linspace(0, 1, 128)), plt.cm.autumn(np.linspace(0.0, 1, 128)))
+    )
+    mymap = LinearSegmentedColormap.from_list("residual_cmap", colors)
+    disk_plot(alphas, V.dt(Rs).numpy(), cmap=mymap, normalize=False)
+    plt.title(rf"Lyapunov Residual at $\beta = {beta}$")
+    plt.show()
 
-plt.figure()
-plt.plot(alphas, V.dt(Rs))
-plt.yscale("log")
-plt.ylabel(r"$\frac{dV}{dt}$ (log scale)")
-plt.xlabel(r"$\alpha$")
-plt.grid()
-
-plt.show()
 # %%
