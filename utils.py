@@ -8,6 +8,24 @@ import tensorflow as tf
 import numpy as np
 import math
 
+## Functions
+
+
+def is_not_nan(x):
+    not_nan = tf.math.logical_not(tf.math.is_nan(x))
+    return tf.boolean_mask(x, not_nan)
+
+
+def MSE(x):
+    mse = tf.reduce_sum(tf.square(is_not_nan(x))) / tf.size(x, out_type=x.dtype)
+    return tf.constant(0.0, dtype=tf.float32) if tf.math.is_nan(mse) else mse
+
+
+def MSEnan(x):
+    mse = tf.reduce_mean(tf.square(is_not_nan(x)))
+    return tf.constant(0.0, dtype=tf.float32) if tf.math.is_nan(mse) else mse
+
+
 ## Neural Network utilities
 
 
