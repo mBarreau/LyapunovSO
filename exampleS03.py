@@ -59,7 +59,7 @@ V = LyapNN(3, [10, 10], hat, vee, omega_hat, N_phys=100, D=D, N_s=100, seed=1234
 losses = []
 
 # %% Train
-losses += V.train(1000)
+losses += V.train(3000)
 
 # %% Plot after training
 plt.figure()
@@ -71,7 +71,7 @@ plt.grid()
 
 # %%
 betas = [-np.pi / 2, 0, np.pi / 2]
-betas = [0]
+# betas = [0]
 for beta in betas:
     plt.figure()
     alphas = linspace_SO(D, 1000)

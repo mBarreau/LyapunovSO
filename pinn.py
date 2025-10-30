@@ -52,11 +52,11 @@ class LyapNN:
 
     @tf.function
     def __call__(self, x):
-        # e = self.equilibrium_point(x.shape[0])
-        # N0 = self.N(self.vectorize(e))  # Evaluate N at eq. point
+        e = self.equilibrium_point(x.shape[0])
+        N0 = self.N(self.vectorize(e))  # Evaluate N at eq. point
         N = self.N(self.vectorize(x))  # Evaluate N at desired points
 
-        """log = self.vee(x - equilibrium_point)
+        log = self.vee(x - e)
         P = tf.transpose(self.U) @ self.U
         quad = tf.reduce_sum(
             tf.multiply(tf.matmul(log, P), log),
@@ -65,13 +65,12 @@ class LyapNN:
         )
 
         higher_orders = tf.reshape(
-            tf.pow(tf.norm(x - equilibrium_point, axis=(1, 2)), 3)
+            tf.pow(tf.norm(x - e, axis=(1, 2)) / (2 * np.sqrt(self.n)), 3)
             * tf.norm(N - N0, axis=1),
             (-1, 1),
         )
-        
+
         return quad + higher_orders
-        """
 
         return tf.reshape(tf.norm(N, axis=1), (-1, 1))  # Take the square norm of N-N0
 
