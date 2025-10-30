@@ -36,7 +36,7 @@ class LyapNN:
         phi0 = self.phi_(self.vectorize(e))
         phi = self.phi_(self.vectorize(x))
         quad = tf.reshape(tf.norm(x - e, axis=(1, 2)), (-1, 1))
-        quad /= self.norm
+        quad /= 2 * np.sqrt(self.n)
         return tf.square(phi - phi0) + 1e-2 * quad
 
     def resample_(self):
@@ -79,7 +79,7 @@ class LyapNN:
     @tf.function
     def get_cost(self):
         dVdt, DV = self.get_residual(self.x_tf)
-        return MSE(dVdt) + 0.0 * MSE(DV)
+        return MSE(dVdt)  # + 0.0 * MSE(DV)
 
     @tf.function
     def dt(self, x):
@@ -107,16 +107,14 @@ class LyapNN:
         # ROA = tf.less(self(x), tf.square(self.d))
         # DV = tf.where(ROA, residuals, NaN)
 
-        residuals = dVdt + tf.square(self.gamma) * tf.multiply(
-            self.phi(x), self.upper_bound() - self(x)
-        )
+        residuals = dVdt + tf.multiply(self.phi(x), self.upper_bound() - self(x))
         # DV = tf.multiply(residuals, ROA)
         # ROA = tf.less(self(x), self.upper_bound())
         # hard = tf.where(ROA, tf.multiply(tf.nn.relu(dVdt), self.ROA(x)), NaN)
-        soft = tf.nn.relu(dVdt)
+        soft = tf.multiply(tf.nn.relu(dVdt), self.ROA(x))
 
         # return tf.multiply(tf.nn.relu(dVdt), ROA), residuals
-        return dVdt, residuals
+        return tf.nn.relu(dVdt), residuals
 
     @tf.function
     def dtNaN(self, x):
@@ -128,8 +126,7 @@ class LyapNN:
     def get_primal_variables(self):
         return (self.N.trainable_variables + self.phi_.trainable_variables) + (
             self.U,
-            self.d,
-            self.gamma,
+            #    self.d,
         )
 
     @tf.function
