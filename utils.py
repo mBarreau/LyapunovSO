@@ -116,7 +116,7 @@ def linspace_SO(T, N):
 ## Plotting function
 
 
-def circle_plot(alphas, values, cmap="rainbow", normalize=True):
+def circle_plot(alphas, values, cmap="rainbow", normalize=True, norm=None):
     values = values.reshape((-1,))
     x = np.cos(alphas).reshape((-1,))
     y = np.sin(alphas).reshape((-1,))
@@ -124,9 +124,12 @@ def circle_plot(alphas, values, cmap="rainbow", normalize=True):
 
     # Create segments
     segments = np.stack([points, np.roll(points, -1, axis=0)], axis=1)
-    norm = (
-        plt.Normalize(values.min(), values.max()) if normalize else TwoSlopeNorm(1e-7)
-    )
+    if norm is None:
+        norm = (
+            plt.Normalize(values.min(), values.max())
+            if normalize
+            else TwoSlopeNorm(1e-7)
+        )
 
     # Create colored line segments on circle
     lc = LineCollection(segments, cmap=cmap, norm=norm)

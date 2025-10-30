@@ -86,8 +86,8 @@ for beta in betas:
         (plt.cm.winter(np.linspace(0, 1, 128)), plt.cm.autumn(np.linspace(0.0, 1, 128)))
     )
     mymap = LinearSegmentedColormap.from_list("residual_cmap", colors)
-    dt = V.dt(Rs).numpy()
-    disk_plot(alphas, dt, cmap=mymap, normalize=False)
+    dVdt = V.dt(Rs).numpy()
+    disk_plot(alphas, dVdt, cmap=mymap, normalize=False)
     plt.title(rf"Lyapunov Residual at $\beta = {beta}$")
     plt.show()
 

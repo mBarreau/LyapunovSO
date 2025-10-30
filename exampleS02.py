@@ -1,5 +1,5 @@
 # %%
-from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 from pinn import LyapNN
 
 import numpy as np
@@ -55,11 +55,11 @@ omega_hat = lambda x: -tf.stop_gradient(
 )
 
 
-"""def omega_hat(x):
+def omega_hat(x):
     if len(x.shape) == 3:
         return -2 * (x - tf.transpose(x, perm=(0, 2, 1)))
     else:
-        return -2 * (x - tf.transpose(x))"""
+        return -2 * (x - tf.transpose(x))
 
 
 V = LyapNN(2, [10, 10], hat, vee, omega_hat, N_phys=100, D=D, N_s=100, seed=1234)
@@ -87,12 +87,17 @@ colors = np.vstack(
     (plt.cm.winter(np.linspace(0, 1, 128)), plt.cm.autumn(np.linspace(0.0, 1, 128)))
 )
 mymap = LinearSegmentedColormap.from_list("residual_cmap", colors)
-circle_plot(alphas, V.dt(Rs).numpy(), cmap=mymap, normalize=False)
-plt.title("Lyapunov residual")
+circle_plot(alphas, V.dtNaN(Rs).numpy(), cmap=mymap, normalize=False)
+plt.title("Lyapunov derivative")
+plt.show()
+
+norm = TwoSlopeNorm(vmin=0, vcenter=0.5, vmax=1)
+circle_plot(alphas, V.ROA(Rs).numpy(), cmap="seismic", norm=norm)
+plt.title("ROA")
 plt.show()
 
 plt.figure()
-circle_plot(alphas, V.get_residual(Rs)[0].numpy(), cmap="seismic")
+circle_plot(alphas, V.dtNaN(Rs).numpy(), cmap="seismic")
 plt.title("Constraint")
 plt.show()
 
