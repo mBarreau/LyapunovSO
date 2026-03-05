@@ -1,3 +1,4 @@
+# %%
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 from matplotlib.colors import TwoSlopeNorm
@@ -8,9 +9,111 @@ import tensorflow as tf
 import numpy as np
 import math
 
-## Functions
+# %% Functions
 
 
+def so_basis(n, dtype=tf.float32):
+    inv_sqrt2 = tf.cast(1.0 / tf.sqrt(2.0), dtype)
+
+    # Canonical basis vectors (n × n identity)
+    I = tf.eye(n, dtype=dtype)
+
+    # Get all (i, j) with i < j
+    i, j = tf.meshgrid(tf.range(n), tf.range(n), indexing="ij")
+    mask = i < j
+
+    i_idx = tf.boolean_mask(i, mask)
+    j_idx = tf.boolean_mask(j, mask)
+
+    # Gather basis vectors
+    ei = tf.gather(I, i_idx)  # (m, n)
+    ej = tf.gather(I, j_idx)  # (m, n)
+
+    # Outer products (vectorized)
+    Eij = tf.einsum("bi,bj->bij", ei, ej)
+    Eji = tf.einsum("bi,bj->bij", ej, ei)
+
+    return inv_sqrt2 * (Eij - Eji)
+
+
+def evaluate_inverse_dexp_tf_batch(X, Omega, basis):
+
+    dtype = X.dtype
+
+    B = tf.shape(X)[0]
+    n = tf.shape(X)[1]
+    m = tf.shape(basis)[0]
+
+    omega_vec = tf.einsum("bij,mij->bm", Omega, basis)
+
+    def compute_J_column(j):
+
+        E_j = basis[j]
+
+        zeros = tf.zeros((B, n, n), dtype=dtype)
+
+        # Expand E_j to batch
+        E_j_batch = tf.broadcast_to(E_j, (B, n, n))
+
+        # Block matrix construction
+        M_top = tf.concat([X, E_j_batch], axis=-1)
+        M_bottom = tf.concat([zeros, X], axis=-1)
+
+        M_block = tf.concat([M_top, M_bottom], axis=-2)
+
+        # Matrix exponential
+        P = tf.linalg.expm(tf.cast(M_block, tf.complex64))
+        P = tf.math.real(P)
+
+        # Extract blocks
+        e_X = P[:, :n, :n]
+        B_j = P[:, :n, n : 2 * n]
+
+        e_minus_X = tf.transpose(e_X, perm=[0, 2, 1])
+
+        V_j = tf.matmul(e_minus_X, B_j)
+
+        return tf.einsum("bij,mij->bm", V_j, basis)
+
+    J_cols = []
+
+    for j in range(m):
+        J_cols.append(compute_J_column(j))
+
+    J_tensor = tf.stack(J_cols, axis=-1)
+
+    delta_vec = tf.linalg.solve(J_tensor, omega_vec[..., None])
+
+    delta_vec = tf.squeeze(delta_vec, -1)
+
+    Delta = tf.einsum("bm,mij->bij", delta_vec, basis)
+
+    return Delta
+
+
+# %%
+@tf.custom_gradient
+def logm_SO_n(R):
+
+    E = so_basis(R.shape[-1], dtype=R.dtype)
+
+    R_cast = tf.cast(R, tf.complex64)
+
+    Lc = tf.linalg.logm(R_cast)
+    L = tf.math.real(Lc)
+
+    # skew projection
+    L = (L - tf.transpose(L, perm=[0, 2, 1])) / 2
+    L = tf.cast(L, R.dtype)
+
+    def grad(dy):
+        V = evaluate_inverse_dexp_tf_batch(L, dy, E)
+        return tf.matmul(R, V)
+
+    return L, grad
+
+
+# %%
 def is_not_nan(x):
     not_nan = tf.math.logical_not(tf.math.is_nan(x))
     return tf.boolean_mask(x, not_nan)
@@ -26,7 +129,30 @@ def MSEnan(x):
     return tf.constant(0.0, dtype=tf.float32) if tf.math.is_nan(mse) else mse
 
 
-## Neural Network utilities
+# %% Neural Network utilities
+
+
+@tf.function
+def soft_relu_piecewise(x, epsilon=1e-2):
+    """
+    Soft ReLU as defined in Manek & Kolter (2019).
+    Quadratic near zero, linear after epsilon, zero for negatives.
+
+    soft_relu(x) =
+        0,                        if x <= 0
+        x^2 / (2*epsilon),        if 0 < x < epsilon
+        x - epsilon/2,            if x >= epsilon
+
+    Args:
+        x: Tensor input.
+        epsilon: Transition width (float), typically small (e.g., 1e-2 to 1e-1).
+    Returns:
+        Tensor of same shape as x.
+    """
+    zero = tf.zeros_like(x)
+    quadratic = tf.square(x) / (2.0 * epsilon)
+    linear = x - (epsilon / 2.0)
+    return tf.where(x <= 0.0, zero, tf.where(x < epsilon, quadratic, linear))
 
 
 def init(layers, bias=True, seed=1234, dtype=tf.float32):
@@ -144,6 +270,20 @@ def circle_plot(alphas, values, cmap="rainbow", normalize=True):
     # ax.set_title("Scalar function on SO(2) visualized on the unit circle")
 
 
+def contour_plot(X, Y, Z, cmap="rainbow", normalize=True):
+    norm = (
+        plt.Normalize(np.nanmin(Z), np.nanmax(Z))
+        if normalize
+        else TwoSlopeNorm(
+            vmin=min(np.nanmin(Z), 1e-7 - 0.1),
+            vcenter=1e-7,
+            vmax=max(np.nanmax(Z), 1e-7 + 0.1),
+        )
+    )
+    plt.contourf(X, Y, Z, cmap=cmap, norm=norm)
+    plt.colorbar()
+
+
 def disk_plot(
     alpha_gamma, values, resolution=300, method="linear", cmap="rainbow", normalize=True
 ):
@@ -203,3 +343,6 @@ def disk_plot(
         )
 
     # plt.show()
+
+
+# %%
