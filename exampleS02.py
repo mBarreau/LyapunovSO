@@ -89,6 +89,12 @@ l1 = tf.reduce_mean(tf.linalg.norm(logm_SO_n(R1), axis=(1, 2)))
 fd_approx = (l1 - l0) / delta_t
 print("Finite difference approx:", fd_approx.numpy())
 
+# %%
+with tf.GradientTape(watch_accessed_variables=False) as t:
+    t.watch(V.x_tf)
+    V_ = V(V.x_tf)
+grads = t.gradient(V_, V.x_tf)
+
 # %% Train
 losses += V.train(1000)
 

@@ -37,11 +37,11 @@ class LyapNN:
 
     def phi(self, x):
         e = self.equilibrium_point(x.shape[0])
-        e = self.vee(logm_SO_n(e))
+        e_vee = self.vee(logm_SO_n(e))
         small_omega = self.vee(logm_SO_n(x))
-        phi0 = self.phi_(e)
+        phi0 = self.phi_(e_vee)
         phi = self.phi_(small_omega)
-        quad = tf.reshape(tf.norm(small_omega - e, axis=1), (-1, 1))
+        quad = tf.reshape(tf.square(tf.norm(small_omega - e_vee, axis=1)), (-1, 1))
         return tf.square(phi - phi0) + 1e-2 * quad
 
     def resample_(self):
@@ -86,14 +86,18 @@ class LyapNN:
         x = tf.cast(tf.convert_to_tensor(x), dtype=self.N.dtype)
         e = self.equilibrium_point(x.shape[0])
 
-        e = self.vee(logm_SO_n(e))
+        e_vee = self.vee(logm_SO_n(e))
         small_omega = self.vee(logm_SO_n(x))
 
-        N0 = self.N(e)  # Evaluate N at eq. point
+        N0 = self.N(e_vee)  # Evaluate N at eq. point
         N = self.N(small_omega)  # Evaluate N at desired points
 
-        V = tf.reshape(tf.norm(N - N0, axis=1), (-1, 1))
-        return V
+        V1 = tf.reshape(tf.square(tf.norm(N - N0, axis=1)), (-1, 1))
+
+        quad = tf.reshape(tf.square(tf.norm(x - e, axis=(1, 2))), (-1, 1))
+        V2 = tf.square(self.alpha) * quad
+
+        return V1 + V2
 
     # @tf.function
     def get_cost(self):
@@ -110,13 +114,9 @@ class LyapNN:
         skew = tf.transpose(x, perm=(0, 2, 1)) @ grads
         S = (skew - tf.transpose(skew, perm=(0, 2, 1))) / 2
 
-        e = self.equilibrium_point(x.shape[0])
-        quad = tf.square(tf.norm(x - e, axis=(1, 2)))
+        dVdt = tf.reduce_sum(self.vee(S) * self.vee(self.omega_hat(x)), axis=1)
 
-        V1 = tf.reduce_sum(self.vee(S) * self.vee(self.omega_hat(x)), axis=1)
-        V2 = tf.abs(self.alpha) * quad
-
-        return tf.reshape(V1 + V2, (-1, 1))
+        return tf.reshape(dVdt, (-1, 1))
 
     def dtNaN(self, x):
         dVdt = self.dt(x)
@@ -128,16 +128,13 @@ class LyapNN:
         NaN = np.nan * tf.ones((x.shape[0], 1))
         dVdt = self.dt(x)
 
-        residuals = dVdt + tf.multiply(self.phi(x), self.upper_bound() - self(x))
+        residuals = dVdt + tf.multiply(self.phi(x), 1 - self(x))
         DV = tf.where(self.hard_ROA(x), residuals, NaN)
 
         return DV
 
-    def upper_bound(self):
-        return 1
-
     def hard_ROA(self, x):
-        return tf.less(self(x), self.upper_bound())
+        return tf.less(self(x), 1)
 
     def get_primal_variables(self):
         return (
