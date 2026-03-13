@@ -91,9 +91,38 @@ def evaluate_inverse_dexp_tf_batch(X, Omega, basis):
     return Delta
 
 
+@tf.function
+def comm(A, B):
+    return tf.matmul(A, B) - tf.matmul(B, A)
+
+
+@tf.function
+def inv_dexp_series(X, Omega, order=4):
+    result = Omega
+
+    ad1 = comm(X, Omega)
+    result = result - 0.5 * ad1
+
+    if order >= 2:
+        ad2 = comm(X, ad1)
+        result = result + (1.0 / 12.0) * ad2
+
+    if order >= 4:
+        ad3 = comm(X, ad2)
+        ad4 = comm(X, ad3)
+        result = result - (1.0 / 720.0) * ad4
+
+    if order >= 6:
+        ad5 = comm(X, ad4)
+        ad6 = comm(X, ad5)
+        result = result + (1.0 / 30240.0) * ad6
+
+    return result
+
+
 # %%
 @tf.custom_gradient
-def logm_SO_n(R):
+def logm_SO_n_accurate(R):
 
     E = so_basis(R.shape[-1], dtype=R.dtype)
 
@@ -111,6 +140,32 @@ def logm_SO_n(R):
         return tf.matmul(R, V)
 
     return L, grad
+
+
+@tf.custom_gradient
+def logm_SO_n_fast(R, order=4):
+
+    R_cast = tf.cast(R, tf.complex64)
+
+    Lc = tf.linalg.logm(R_cast)
+    L = tf.math.real(Lc)
+
+    # skew projection
+    L = (L - tf.transpose(L, perm=[0, 2, 1])) / 2
+    L = tf.cast(L, R.dtype)
+
+    def grad(dy):
+        V = inv_dexp_series(L, dy, order=order)
+        return tf.matmul(R, V)
+
+    return L, grad
+
+
+def logm_SO_n(R, order=7):
+    if order <= 6:
+        return logm_SO_n_fast(R, order=order)
+    else:
+        return logm_SO_n_accurate(R)
 
 
 # %%
@@ -219,11 +274,9 @@ class NeuralNetwork(tf.Module):
 ## Sampling
 
 
-def sample_SO(T, density):
+def sample_SO(T, N):
     alphas = []
     length = [t1 - t0 for t0, t1 in T]
-    area = math.prod(length)
-    N = int(area * density)
     for t0, t1 in T:
         length = t1 - t0
         angle = t0 + np.random.rand(N, 1) * length
@@ -242,32 +295,21 @@ def linspace_SO(T, N):
 ## Plotting function
 
 
-def circle_plot(alphas, values, cmap="rainbow", normalize=True):
-    values = values.reshape((-1,))
-    x = np.cos(alphas).reshape((-1,))
-    y = np.sin(alphas).reshape((-1,))
-    points = np.stack([x, y], axis=1)
+def colored_circle(ax, alphas, values, r, cmap, norm):
 
-    # Create segments
-    segments = np.stack([points, np.roll(points, -1, axis=0)], axis=1)
-    norm = (
-        plt.Normalize(values.min(), values.max()) if normalize else TwoSlopeNorm(1e-7)
-    )
+    x = r * np.cos(alphas)
+    y = r * np.sin(alphas)
 
-    # Create colored line segments on circle
-    lc = LineCollection(segments, cmap=cmap, norm=norm)
+    pts = np.array([x, y]).T
+    segs = np.stack([pts, np.roll(pts, -1, axis=0)], axis=1)
+
+    lc = LineCollection(segs, cmap=cmap, norm=norm)
     lc.set_array(values)
-    lc.set_linewidth(2)
+    lc.set_linewidth(3)
 
-    # Plot
-    fig, ax = plt.subplots(figsize=(8, 7))
     ax.add_collection(lc)
-    ax.set_xlim(-1.1, 1.1)
-    ax.set_ylim(-1.1, 1.1)
-    ax.set_aspect("equal")
-    fig.colorbar(lc, ax=ax)
-    plt.grid()
-    # ax.set_title("Scalar function on SO(2) visualized on the unit circle")
+
+    return lc
 
 
 def contour_plot(X, Y, Z, cmap="rainbow", normalize=True):

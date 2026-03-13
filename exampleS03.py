@@ -6,7 +6,7 @@ from pinn import LyapNN
 import numpy as np
 from scipy.linalg import expm
 import matplotlib.pyplot as plt
-from utils import contour_plot, linspace_SO
+from utils import contour_plot, linspace_SO, sample_SO
 from matplotlib.colors import LinearSegmentedColormap
 
 
@@ -68,7 +68,9 @@ V = LyapNN(3, [10, 10], hat, vee, omega_hat, N_phys=100, D=D, N_s=100, seed=1234
 losses = []
 
 # %% Train
-losses += V.train(500)
+losses += V.train(800)
+V.order = 7
+losses += V.train(200)
 
 # %% Plot after training
 plt.figure()
@@ -122,4 +124,62 @@ for beta in betas:
     )
     plt.show()
 
+
+# %%
+def simulate(R0, T, dt):
+    output = [R0]
+    omegas = [np.zeros((3, 1))]
+    ts = np.arange(0, T, dt)
+    for _ in ts[1:]:
+        R = output[-1]
+        omegas.append(vee(omega_hat(tf.reshape(R, (-1, 3, 3)))))
+        output.append(R @ expm(dt * tf.reshape(hat(omegas[-1].numpy()), (3, 3))))
+    return output, omegas, ts
+
+
+R0s = expm(hat(sample_SO(D, 10)[:, :]))
+
+N = R0s.shape[0]
+lyap_trajectories = []
+dVdt = []
+T = 4
+dt = 0.05
+for i in range(N):
+    R0 = R0s[i, :, :]
+
+    if V(R0.reshape(1, *R0.shape)) >= V.d:
+        continue
+
+    traj, omega, t = simulate(R0s[i, :, :], T, dt)
+
+    # Lyapunov
+    lyap_trajectories.append(V(np.array(traj)).numpy().flatten())
+    dvdt = V.dt(np.array(traj)).numpy().flatten()
+    dVdt.append(dvdt)
+
+plt.figure()
+for l in lyap_trajectories:
+    plt.plot(t, l)
+# plt.yscale("log")
+plt.xlabel("Time (t)")
+plt.ylabel(r"$V(R(t))$")
+plt.grid()
+plt.title(rf"Lyapunov function along trajectories")
+plt.savefig(
+    f"{directory}lyapunov_trajectories.pdf",
+    dpi=300,
+    bbox_inches="tight",
+)
+plt.show()
+
+plt.figure()
+for l, dl in zip(lyap_trajectories, dVdt):
+    plt.plot(t, dl, alpha=0.7)
+    plt.plot(t[0:-1], np.diff(l) / dt, "--", alpha=0.7)
+plt.yscale("log")
+plt.xlabel("Time (t)")
+plt.ylabel(r"$\dot{V}(R(t))$")
+plt.grid()
+plt.title(rf"Derivative of the Lyapunov function along trajectories")
+plt.show()
 # %%

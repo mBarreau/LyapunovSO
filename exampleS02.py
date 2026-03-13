@@ -2,13 +2,14 @@
 import os
 
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 from pinn import LyapNN
 
 import numpy as np
-from scipy.linalg import expm, logm
+from scipy.linalg import expm
 import matplotlib.pyplot as plt
 
-from utils import circle_plot, linspace_SO, sample_SO, logm_SO_n
+from utils import colored_circle, linspace_SO, sample_SO, logm_SO_n
 
 plt.rcParams["text.usetex"] = True
 import tensorflow as tf
@@ -53,14 +54,14 @@ def R(alpha):
 # %% PINN Optimizer
 D = [(-np.pi, np.pi)]  # Sampling space [-pi, pi]
 
-# omega_hat = lambda x: -tf.stop_gradient(logm_SO_n(x))
+omega_hat = lambda x: -tf.stop_gradient(logm_SO_n(x))
 
 
-def omega_hat(x):
+"""def omega_hat(x):
     if len(x.shape) == 3:
         return -2 * (x - tf.transpose(x, perm=(0, 2, 1)))
     else:
-        return -2 * (x - tf.transpose(x))
+        return -2 * (x - tf.transpose(x))"""
 
 
 V = LyapNN(2, [20, 10], hat, vee, omega_hat, N_phys=100, D=D, N_s=100, seed=1234)
@@ -68,40 +69,42 @@ losses = []
 
 # %%
 V.resample()
+V.order = 7
 R0 = tf.slice(V.x_tf, begin=[0, 0, 0], size=[1, 2, 2])
 with tf.GradientTape(watch_accessed_variables=False) as t:
     t.watch(R0)
-    r = logm_SO_n(R0)
-    l = tf.reduce_mean(tf.linalg.norm(r, axis=(1, 2)))
-G = t.gradient(l, R0)
+    r = V(R0)
+G = t.gradient(r, R0)
+
+V.order = 2
+with tf.GradientTape(watch_accessed_variables=False) as t:
+    t.watch(R0)
+    r = V(R0)
+G2 = t.gradient(r, R0)
+
 
 delta_t = 1e-5
 Omega0 = omega_hat(R0)
 Rdot = R0 @ Omega0
 
 Rdot0 = Rdot[0]
-print("Gradient directional approx:", tf.reduce_sum(G * Rdot0).numpy())
+print("Gradient directional approx (exp):", tf.reduce_sum(G * Rdot0).numpy())
+print("Gradient directional approx (order 2):", tf.reduce_sum(G2 * Rdot0).numpy())
 
 R1 = R0 @ expm(delta_t * Omega0)
-l0 = tf.reduce_mean(tf.linalg.norm(logm_SO_n(R0), axis=(1, 2)))
-l1 = tf.reduce_mean(tf.linalg.norm(logm_SO_n(R1), axis=(1, 2)))
+l0 = V(R0)
+l1 = V(R1)
 
 fd_approx = (l1 - l0) / delta_t
 print("Finite difference approx:", fd_approx.numpy())
 
-# %%
-with tf.GradientTape(watch_accessed_variables=False) as t:
-    t.watch(V.x_tf)
-    V_ = V(V.x_tf)
-grads = t.gradient(V_, V.x_tf)
-
 # %% Train
-losses += V.train(1000)
+V.order = 2
+losses += V.train(400)
+V.order = 7
+losses += V.train(100)
 
 # %% Plot after training
-directory = "results/SO2/"
-os.makedirs(directory, exist_ok=True)
-
 plt.figure()
 plt.plot(losses)
 plt.yscale("log")
@@ -109,31 +112,65 @@ plt.xlabel("Epoch")
 plt.ylabel("Loss value")
 plt.grid()
 
-plt.figure()
+# %%
+directory = "results/SO2/"
+os.makedirs(directory, exist_ok=True)
+
 alphas = linspace_SO(D, 1000)
 Rs = R(alphas)
-circle_plot(alphas, V(Rs).numpy())
-plt.title("Lyapunov function")
+alphas = alphas.reshape(-1)
+
+v1 = V(Rs).numpy().flatten()
+v2 = V.dtNaN(Rs).numpy().flatten()
+
+r1 = 1.0
+r2 = 0.9
+
+
+neg = plt.cm.winter(np.linspace(0, 1, 128))
+pos = plt.cm.autumn(np.linspace(0, 1, 128))
+colors = np.vstack((neg, pos))
+
+cmap = LinearSegmentedColormap.from_list("blue_red_split", colors)
+
+
+values = np.concatenate([v1, v2])
+
+norm = TwoSlopeNorm(vmin=values.min(), vcenter=0, vmax=values.max())
+
+
+fig, ax = plt.subplots(figsize=(7, 7))
+
+lc1 = colored_circle(ax, alphas, v1, r1, cmap, norm)
+lc2 = colored_circle(ax, alphas, v2, r2, cmap, norm)
+
+ax.set_aspect("equal")
+ax.set_xlim(-1.1, 1.1)
+ax.set_ylim(-1.1, 1.1)
+ax.grid()
+
+cbar = fig.colorbar(lc1, ax=ax)
+vmin = values.min()
+vmax = values.max()
+
+# more ticks on the negative side
+neg_ticks = np.linspace(vmin, 0, 6)  # 6 negative ticks
+pos_ticks = np.linspace(0, vmax, 6)[1:]  # fewer positive ticks (skip duplicate 0)
+
+ticks = np.concatenate([neg_ticks, pos_ticks])
+
+cbar.set_ticks(ticks)
+# cbar.set_label("Value")
+
 plt.savefig(
-    f"{directory}lyapunov_function.pdf",
+    f"{directory}lyapunov_function_and_residual.pdf",
     dpi=300,
     bbox_inches="tight",
 )
+
 plt.show()
 
-colors = np.vstack(
-    (plt.cm.winter(np.linspace(0, 1, 128)), plt.cm.autumn(np.linspace(0.0, 1, 128)))
-)
-mymap = LinearSegmentedColormap.from_list("residual_cmap", colors)
-circle_plot(alphas, V.dtNaN(Rs).numpy(), cmap=mymap, normalize=False)
-plt.title("Lyapunov residual")
-plt.savefig(
-    f"{directory}lyapunov_residual.pdf",
-    dpi=300,
-    bbox_inches="tight",
-)
-plt.show()
-
+# %%
 plt.figure()
 plt.plot(alphas, V.phi(Rs).numpy())
 plt.yscale("log")
@@ -146,7 +183,6 @@ plt.yscale("log")
 plt.ylabel(r"$\frac{dV}{dt}$ (log scale)")
 plt.xlabel(r"$\alpha$")
 plt.grid()
-
 plt.show()
 
 # %% Trajectory simulator
@@ -163,7 +199,7 @@ def simulate(R0, T, dt):
     return output, omegas, ts
 
 
-R0s = expm(hat(sample_SO(D, 2)[:, :]))
+R0s = expm(hat(sample_SO(D, 20)[:, :]))
 
 N = R0s.shape[0]
 lyap_trajectories = []

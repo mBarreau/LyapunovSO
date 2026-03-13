@@ -29,9 +29,12 @@ class LyapNN:
         )
 
         self.alpha = tf.Variable(0.1, dtype=self.N.dtype, trainable=True)
+        self.d = tf.Variable(1.0, dtype=self.N.dtype, trainable=True)
 
         self.x_tf = tf.Variable(self.resample_(), dtype=self.N.dtype, trainable=False)
         self.resample()
+
+        self.order = 2
 
         self.equilibrium_point_ = tf.eye(n)
 
@@ -87,7 +90,7 @@ class LyapNN:
         e = self.equilibrium_point(x.shape[0])
 
         e_vee = self.vee(logm_SO_n(e))
-        small_omega = self.vee(logm_SO_n(x))
+        small_omega = self.vee(logm_SO_n(x, order=self.order))
 
         N0 = self.N(e_vee)  # Evaluate N at eq. point
         N = self.N(small_omega)  # Evaluate N at desired points
@@ -128,13 +131,14 @@ class LyapNN:
         NaN = np.nan * tf.ones((x.shape[0], 1))
         dVdt = self.dt(x)
 
-        residuals = dVdt + tf.multiply(self.phi(x), 1 - self(x))
+        residuals = dVdt + tf.multiply(self.phi(x), self.d - self(x))
+
         DV = tf.where(self.hard_ROA(x), residuals, NaN)
 
         return DV
 
     def hard_ROA(self, x):
-        return tf.less(self(x), 1)
+        return tf.less(self(x), self.d)
 
     def get_primal_variables(self):
         return (
