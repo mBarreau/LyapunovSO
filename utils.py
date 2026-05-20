@@ -7,7 +7,9 @@ from scipy.interpolate import griddata
 
 import tensorflow as tf
 import numpy as np
-import math
+
+from pyDOE import lhs as lhs1d
+from scipy.stats import truncnorm
 
 # %% Functions
 
@@ -260,7 +262,7 @@ class NeuralNetwork(tf.Module):
             H = self.in_phi(tf.add(tf.matmul(H, W), b))
         W = self.Ws[-1]
         b = self.bs[-1]
-        output = self.phi(tf.add(tf.matmul(H, W), b))
+        output = tf.add(tf.matmul(H, W), b)
         if self.output_dim is not None:
             output = tf.reshape(output, (-1, self.output_dim[0], self.output_dim[1]))
         return output
@@ -274,18 +276,42 @@ class NeuralNetwork(tf.Module):
 ## Sampling
 
 
-def sample_SO(T, N):
+def sample_truncated_gaussian(a, b, sigma, size=1):
+    a_scaled, b_scaled = a / sigma, b / sigma
+    return truncnorm.rvs(a_scaled, b_scaled, scale=sigma, size=size)
+
+
+def sample(D, N, sigma=2.0, seed=None):
+    samples = np.empty((0, len(D)), dtype=np.float32)
+    samples_list = []
+    np.random.seed(seed)
+    for i, D_ in enumerate(D):
+        """r = np.array(lhs1d(N, samples=1))
+        r = r.astype(np.float32).reshape((-1,))
+        samples_list.append(D_[0] + r * (D_[1] - D_[0]))"""
+        samples_list.append(
+            sample_truncated_gaussian(
+                D_[0], D_[1], sigma=sigma * (D_[1] - D_[0]), size=N
+            )
+        )
+    return np.vstack((samples, np.array(samples_list).T))
+
+
+def sample_SO(T, N, sigma=2.0, seed=None):
     alphas = []
     length = [t1 - t0 for t0, t1 in T]
+    np.random.seed(seed)
     for t0, t1 in T:
         length = t1 - t0
         angle = t0 + np.random.rand(N, 1) * length
+        sample_truncated_gaussian(t0, t1, sigma=sigma * (t1 - t0), size=N)
         alphas.append(angle)
     return np.concat(alphas, axis=1)
 
 
-def linspace_SO(T, N):
+def linspace_SO(T, N, seed=1000):
     alphas = []
+    np.random.seed(seed)
     for t0, t1 in T:
         angle = np.linspace(t0, t1, N).reshape((-1, 1))
         alphas.append(angle)
